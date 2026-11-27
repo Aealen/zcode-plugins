@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <title>Git Graph 预览宿主</title>
+  <style>
+    html, body { height: 100%; margin: 0; background: #14161a; }
+    iframe { display: block; width: 100%; height: 100%; border: 0; }
+  </style>
+</head>
+<body>
+  <iframe id="panel" src="about:blank"></iframe>
+  <script>
+    // 时间戳破缓存：重新构建 panel.html 后刷新宿主页即可看到新版本。
+    document.getElementById("panel").src = `./panel.html?t=${Date.now()}`;
+    // 假宿主：按 MCP Apps 协议应答面板的 ui/initialize 与 ui/tools/call。
+    const data = { graph: null, details: {} };
+    const ready = fetch("./data.json").then((response) => response.json()).then((json) => Object.assign(data, json));
+
+    addEventListener("message", async (event) => {
+      const message = event.data;
+      if (!message || message.jsonrpc !== "2.0") return;
+      await ready;
+      const reply = (result) => event.source.postMessage({ jsonrpc: "2.0", id: message.id, result }, "*");
+      const method = message.method ?? "";
+      if (method === "ui/initialize") {
+        reply({
+          protocolVersion: "2026-01-26",
+          hostCapabilities: {
+            serverTools: { listChanged: false },
+            serverResources: { listChanged: false },
+            updateModelContext: {},
+            message: {},
+            openLinks: {},
+          },
+          hostInfo: { name: "preview-host", version: "0.0.0" },
+          hostContext: {
+            theme: "dark",
+            locale: "zh-CN",
+            displayMode: "inline",
+            availableDisplayModes: ["inline", "fullscreen"],
+            platform: "desktop",
+            containerDimensions: { width: window.innerWidth, height: window.innerHeight },
+          },
+        });
+        return;
+      }
+      if (method === "tools/call" || method === "ui/tools/call") {
+        const name = message.params?.name;
+        const args = message.params?.arguments ?? {};
+        if (name === "load_graph") {
+          reply({ content: [{ type: "text", text: "ok" }], structuredContent: data.graph });
+        } else if (name === "load_commit") {
+          const detail = data.details[args.id];
+          reply({
+            isError: !detail,
+            content: [{ type: "text", text: detail ? "ok" : "missing" }],
+            structuredContent: detail ?? { error: { code: "NOT_FOUND", message: "missing" } },
+          });
+        } else {
+          reply({ content: [{ type: "text", text: "unsupported" }], isError: true });
+        }
+        return;
+      }
+      if (method === "ping") {
+        reply({});
+        return;
+      }
+      // 其余通知不需要回应。
+      if (message.id !== undefined) reply({});
+    });
+
+    document.getElementById("panel").addEventListener("load", () => {
+      document.title = "Git Graph 预览宿主（已加载面板）";
+    });
+  </script>
+</body>
+</html>

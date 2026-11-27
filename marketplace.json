@@ -1,0 +1,19 @@
+{
+  "name": "maxon-zcode-plugins",
+  "plugins": [
+    {
+      "name": "git-graph",
+      "source": "./git-graph",
+      "version": "0.1.1",
+      "category": "developer-tools",
+      "description": "Git Graph in the ZCode side pane: a commit graph with lanes showing branches, merges and rebases, a branch tree on the left and changed files of the selected commit. Read-only.",
+      "displayName": "Git Graph",
+      "displayName_i18n": {
+        "zh-CN": "Git 图谱"
+      },
+      "description_i18n": {
+        "zh-CN": "ZCode 侧栏里的 Git 图谱：带泳道的提交图，显示分支、标签、合并与变基结构；左侧分支树，右侧选中提交的变更文件。只读。"
+      }
+    }
+  ]
+}

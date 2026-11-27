@@ -1,0 +1,11 @@
+# 依赖（每个插件目录各自安装）
+node_modules/
+
+# 预览工具生成的中间产物（host.html 与 make-data.mjs 是源码，保留）
+**/scripts/preview/data.json
+**/scripts/preview/panel.html
+
+# 系统与编辑器
+.DS_Store
+Thumbs.db
+*.log

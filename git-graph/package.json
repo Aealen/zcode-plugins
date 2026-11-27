@@ -1,0 +1,26 @@
+{
+  "name": "git-graph",
+  "version": "0.1.1",
+  "private": true,
+  "type": "module",
+  "description": "Git Graph panel for ZCode: commit graph with branches, merges and rebases in the session side pane.",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test": "node --test test/graph.test.mjs test/branches.test.mjs test/git.test.mjs",
+    "smoke": "node scripts/smoke.mjs",
+    "smoke:bundle": "node scripts/smoke-bundle.mjs",
+    "preview": "node scripts/preview/serve.mjs"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/core": "2.4.0",
+    "@modelcontextprotocol/ext-apps": "2.0.4",
+    "@modelcontextprotocol/server": "2.4.0",
+    "zod": "^4.2.0"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  }
+}

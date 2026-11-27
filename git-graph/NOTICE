@@ -1,0 +1,16 @@
+git-graph
+Copyright 2026 Maxon Phong
+
+This product includes software derived from OpenIDEA
+(https://github.com/l0ng-ai/openidea), licensed under the Apache License 2.0:
+
+  - The commit graph lane layout in ui/graph.js is ported from
+    src/features/vcs/graph.ts (computeGraph, compactLanes, straightenLaneChanges).
+  - The graph layout used for lane colours and preferred lanes (graphLayout)
+    is adapted in OpenIDEA from IntelliJ's GraphLayoutBuilder,
+    Copyright 2000-2025 JetBrains s.r.o., Apache License 2.0.
+  - The per-row rendering approach follows src/features/vcs/log/GraphCell.tsx.
+
+Changes from the original: the layout runs in a browser page instead of a Tauri
+webview, history is read with the `git` CLI instead of gitoxide, and the graph is
+drawn into a single column-wide SVG layer instead of one SVG per row.

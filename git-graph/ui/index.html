@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Git Graph</title>
+  <style>/*__CSS__*/</style>
+</head>
+<body>
+  <div id="app" class="app" data-branches="on" data-detail="on">
+    <header class="toolbar">
+      <button id="toggle-branches" class="icon-button" type="button"></button>
+      <div id="repo-chip" class="repo-chip" hidden></div>
+      <div class="search">
+        <input id="search" type="search" spellcheck="false" autocomplete="off">
+        <button id="toggle-case" class="icon-button toggle" type="button" title="Aa">Aa</button>
+        <button id="toggle-regex" class="icon-button toggle" type="button" title=".*">.*</button>
+      </div>
+      <div id="order" class="segmented"></div>
+      <button id="toggle-detail" class="icon-button" type="button"></button>
+      <button id="refresh" class="icon-button" type="button"></button>
+      <button id="fullscreen" class="icon-button" type="button" hidden></button>
+    </header>
+    <div class="body">
+      <aside id="branches" class="branches" aria-label="Branches">
+        <div id="branch-filter" class="tree-row" data-kind="group" role="button" tabindex="0"></div>
+        <div id="tree-scroll" class="tree-scroll" role="tree"></div>
+      </aside>
+      <section class="log" aria-label="Commit log">
+        <div id="log-scroll" class="log-scroll">
+          <div id="log-head" class="log-head"></div>
+          <div id="log-rows" class="log-rows"></div>
+        </div>
+        <div id="status" class="status"></div>
+      </section>
+      <aside id="detail" class="detail" aria-label="Commit details"></aside>
+    </div>
+  </div>
+  <div id="toast" class="toast" role="status"></div>
+  <script type="module">/*__JS__*/</script>
+</body>
+</html>
