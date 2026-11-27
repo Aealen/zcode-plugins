@@ -34652,6 +34652,40 @@ async function readLog(cwd, { order = "topo", refs = [], limit = Number.MAX_SAFE
   }
   return commits;
 }
+function hideMerges(commits) {
+  const merges = /* @__PURE__ */ new Map();
+  for (const commit of commits) if (commit.parents.length > 1) merges.set(commit.id, commit);
+  const resolve2 = (id) => {
+    let current = id;
+    const seen = /* @__PURE__ */ new Set();
+    while (merges.has(current) && !seen.has(current)) {
+      seen.add(current);
+      current = merges.get(current).parents[0];
+      if (current === void 0) return id;
+    }
+    return current;
+  };
+  const visible = [];
+  for (const commit of commits) {
+    if (merges.has(commit.id)) continue;
+    const parents = [];
+    for (const parent of commit.parents) {
+      const target = resolve2(parent);
+      if (target && !parents.includes(target)) parents.push(target);
+    }
+    visible.push({ ...commit, parents });
+  }
+  return { commits: visible, resolve: resolve2 };
+}
+function remapDecorations(decorations, resolve2) {
+  const out = /* @__PURE__ */ Object.create(null);
+  for (const [id, labels] of Object.entries(decorations)) {
+    const target = resolve2(id);
+    const list = out[target] ??= [];
+    for (const label of labels) if (!list.includes(label)) list.push(label);
+  }
+  return out;
+}
 
 // src/git/refs.mjs
 import { createHash } from "node:crypto";
@@ -34811,8 +34845,8 @@ function resolveDir(input2) {
 }
 var caches = /* @__PURE__ */ new Map();
 var inflight = /* @__PURE__ */ new Map();
-async function loadCommits(cwd, { root }, refs, { order, selected }) {
-  const key = [root, order, ...selected].join("\n");
+async function loadCommits(cwd, { root }, refs, { order, selected, noMerges }) {
+  const key = [root, order, noMerges ? "no-merges" : "", ...selected].join("\n");
   const hit = caches.get(key);
   if (hit && hit.stamp === refs.stamp) return hit.commits;
   let pending = inflight.get(key);
@@ -34841,12 +34875,18 @@ function checkRevisions(selected, refs) {
   }
   return selected;
 }
-async function collect(dir, { order = "topo", selected = [] } = {}) {
+async function collect(dir, { order = "topo", selected = [], noMerges = false } = {}) {
   const repo = await repoInfo(dir);
   const refs = await listRefs(dir, { headId: repo.headId });
   checkRevisions(selected, refs);
-  const commits = repo.headId || refs.branches.length || refs.tags.length ? await loadCommits(dir, repo, refs, { order, selected }) : [];
-  return { repo, refs, commits };
+  const all = repo.headId || refs.branches.length || refs.tags.length ? await loadCommits(dir, repo, refs, { order, selected, noMerges }) : [];
+  if (!noMerges) return { repo, refs, commits: all };
+  const { commits, resolve: resolve2 } = hideMerges(all);
+  return {
+    repo: { ...repo, headId: resolve2(repo.headId) },
+    refs: { ...refs, decorations: remapDecorations(refs.decorations, resolve2) },
+    commits
+  };
 }
 var branchSummary = ({ name, remote, current, upstream, ahead, behind }) => ({
   name,
@@ -34950,15 +34990,16 @@ j(
       cwd: external_exports.string().max(4096).optional(),
       refs: external_exports.array(external_exports.string().max(256)).max(32).default([]).describe("\u9650\u5B9A\u8303\u56F4\u7684\u5206\u652F\u6216\u6807\u7B7E\uFF0C\u7A7A\u6570\u7EC4\u8868\u793A\u6574\u4E2A\u4ED3\u5E93"),
       order: external_exports.enum(["topo", "date"]).default("topo").describe("\u62D3\u6251\u5E8F\u6216\u65E5\u671F\u5E8F"),
+      noMerges: external_exports.boolean().default(false).describe("\u9690\u85CF\u5408\u5E76\u63D0\u4EA4\uFF0C\u7236\u94FE\u6298\u53E0\u5230\u5B83\u4EEC\u7684\u7236\u63D0\u4EA4"),
       offset: external_exports.number().int().min(0).default(0),
       limit: external_exports.number().int().min(1).max(MAX_PAGE).default(PAGE)
     }),
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false }
   },
-  guard(async ({ cwd, refs, order, offset, limit }) => {
+  guard(async ({ cwd, refs, order, noMerges, offset, limit }) => {
     const { dir, rel } = resolveDir(cwd);
     const selected = [...new Set(refs)];
-    const { repo, refs: all, commits } = await collect(dir, { order, selected });
+    const { repo, refs: all, commits } = await collect(dir, { order, selected, noMerges });
     const start = Math.min(offset, commits.length);
     const page = commits.slice(start, start + limit);
     return success2({
@@ -34973,6 +35014,7 @@ j(
         relCwd: rel
       },
       order,
+      noMerges,
       // 引用指纹：页面追加下一页时据此判断两页之间有没有新的提交或分支切换。
       stamp: all.stamp,
       branches: all.branches,

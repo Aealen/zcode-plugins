@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { assertRef, readLog } from "../src/git/log.mjs";
+import { assertRef, hideMerges, readLog, remapDecorations } from "../src/git/log.mjs";
 import { parseNameStatus, commitDetail } from "../src/git/detail.mjs";
 import { listRefs } from "../src/git/refs.mjs";
 import { repoInfo } from "../src/git/repo.mjs";
@@ -155,4 +155,53 @@ test("--name-status 解析重命名与普通状态", () => {
     { status: "R100", kind: "R", path: "new.txt", oldPath: "old.txt" },
     { status: "A", kind: "A", path: "b.txt", oldPath: null },
   ]);
+});
+
+test("隐藏合并提交：父链折叠到合并的第一个父提交", () => {
+  const commits = [
+    { id: "c", parents: ["m"] },
+    { id: "m", parents: ["a", "b"] },
+    { id: "a", parents: ["base"] },
+    { id: "b", parents: ["base"] },
+    { id: "base", parents: [] },
+  ];
+  const { commits: visible, resolve } = hideMerges(commits);
+  assert.deepEqual(
+    visible.map((commit) => commit.id),
+    ["c", "a", "b", "base"],
+  );
+  // c 原本指向被隐藏的 m，折叠后指向 m 的第一个父提交。
+  assert.deepEqual(visible[0].parents, ["a"]);
+  assert.equal(resolve("m"), "a");
+  assert.equal(resolve("a"), "a");
+  // 每个父指针都落在仍然显示的提交上，泳道不会画出断线。
+  const ids = new Set(visible.map((commit) => commit.id));
+  for (const commit of visible) for (const parent of commit.parents) assert.ok(ids.has(parent));
+});
+
+test("隐藏合并提交：引用装饰转移到折叠后的提交上", () => {
+  const commits = [
+    { id: "m", parents: ["a", "b"] },
+    { id: "a", parents: [] },
+    { id: "b", parents: [] },
+  ];
+  const { resolve } = hideMerges(commits);
+  const decorations = remapDecorations({ m: ["HEAD", "main"], b: ["tag: v1"] }, resolve);
+  assert.deepEqual(decorations.a, ["HEAD", "main"]);
+  assert.deepEqual(decorations.b, ["tag: v1"]);
+  assert.equal(decorations.m, undefined);
+});
+
+test("没有合并提交时原样返回", () => {
+  const commits = [
+    { id: "b", parents: ["a"] },
+    { id: "a", parents: [] },
+  ];
+  const { commits: visible, resolve } = hideMerges(commits);
+  assert.deepEqual(
+    visible.map((commit) => commit.id),
+    ["b", "a"],
+  );
+  assert.deepEqual(visible[0].parents, ["a"]);
+  assert.equal(resolve("b"), "b");
 });

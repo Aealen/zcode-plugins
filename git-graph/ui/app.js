@@ -9,7 +9,17 @@ const PAGE = 500;
 const MAX_DETAILS = 60;
 const OVERSCAN = 12;
 
-const app = new App({ name: "git-graph", version: "0.1.0" }, {}, { autoResize: true });
+// 列宽：默认值、可拖范围、持久化键。泳道列宽度按"每条泳道多少像素"存。
+const COLUMN_DEFAULTS = { lane: LANE, refs: 236, author: 112, date: 126 };
+const COLUMN_LIMITS = {
+  lane: [8, 34],
+  refs: [80, 420],
+  author: [56, 260],
+  date: [76, 220],
+};
+const COLUMN_STORAGE = "git-graph:columns";
+
+const app = new App({ name: "git-graph", version: "0.1.3" }, {}, { autoResize: true });
 
 const state = {
   t: createT("en"),
@@ -18,6 +28,8 @@ const state = {
   error: null,
   repo: null,
   order: "topo",
+  noMerges: false,
+  columns: { ...COLUMN_DEFAULTS },
   stamp: "",
   branches: [],
   tags: [],
@@ -55,6 +67,7 @@ const state = {
 const dom = {
   app: document.getElementById("app"),
   toggleBranches: document.getElementById("toggle-branches"),
+  toggleMerges: document.getElementById("toggle-merges"),
   toggleDetail: document.getElementById("toggle-detail"),
   refresh: document.getElementById("refresh"),
   fullscreen: document.getElementById("fullscreen"),
@@ -93,8 +106,8 @@ function el(tag, props = {}, ...children) {
     else if (/^(data|aria)[A-Z]/.test(key)) {
       node.setAttribute(`${key.startsWith("data") ? "data" : "aria"}-${kebab(key.slice(4))}`, value === true ? "true" : String(value));
     }
-    // onClick → addEventListener("click", …)：`node.onClick = fn` 只是个无效的自定义属性。
-    else if (/^on[A-Z]/.test(key) && typeof value === "function") node.addEventListener(kebab(key.slice(2)), value);
+    // onClick → click、onPointerDown → pointerdown：DOM 事件名全小写，直接小写化即可。
+    else if (/^on[A-Z]/.test(key) && typeof value === "function") node.addEventListener(key.slice(2).toLowerCase(), value);
     else node[key] = value;
   }
   for (const child of children.flat()) {
@@ -129,6 +142,12 @@ const ICON_PATHS = {
   check: "M3 8.5 6 11.5 13 4.5",
   commit: "M8 5.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5ZM1.5 8h4M10.5 8h4",
   close: "M4 4l8 8M12 4l-8 8",
+  // 拓扑序：一条主干 + 向右分出的支线。
+  topo: "M4.5 2.5v11M4.5 8.5h2a3.5 3.5 0 0 0 3.5-3.5V3M4.5 8.5h2a3.5 3.5 0 0 1 3.5 3.5v2",
+  // 日期序：时钟。
+  date: "M8 2.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11zM8 5v3.4l2.3 1.4",
+  // 隐藏合并提交：一条线汇入另一条（merge），再划一道斜杠表示禁用。
+  noMerge: "M4 2.5v11M12.5 2.5v3.6a4.4 4.4 0 0 1-4.4 4.4H4M2.4 13.4 13.6 2.2",
 };
 
 function icon(name, size = 14) {
@@ -236,7 +255,7 @@ async function loadFirstPage() {
   renderStatus();
   renderLog();
   try {
-    const args = { order: state.order, offset: 0, limit: PAGE };
+    const args = { order: state.order, noMerges: state.noMerges, offset: 0, limit: PAGE };
     if (state.repo?.relCwd) args.cwd = state.repo.relCwd;
     if (state.filterRef) args.refs = [state.filterRef];
     const page = await callTool("load_graph", args);
@@ -308,7 +327,7 @@ async function loadMore() {
   state.loading = true;
   renderStatus();
   try {
-    const args = { order: state.order, offset: state.commits.length, limit: PAGE };
+    const args = { order: state.order, noMerges: state.noMerges, offset: state.commits.length, limit: PAGE };
     if (state.repo?.relCwd) args.cwd = state.repo.relCwd;
     if (state.filterRef) args.refs = [state.filterRef];
     const page = await callTool("load_graph", args);
@@ -422,6 +441,7 @@ function myEmail() {
 function labelEverything() {
   dom.search.placeholder = state.t("search");
   dom.toggleBranches.title = state.t("toggleBranches");
+  dom.toggleMerges.title = state.t("hideMerges");
   dom.toggleDetail.title = state.t("toggleDetail");
   dom.refresh.title = state.t("refresh");
   dom.toggleCase.title = state.t("matchCase");
@@ -474,25 +494,32 @@ function renderToolbar() {
   dom.repoChip.replaceChildren(...chip);
   dom.repoChip.hidden = !state.repo;
 
+  // 排序方式用图标表示：拓扑序是一条主干分叉，日期序是时钟。
   const orders = [
-    { id: "topo", label: t("orderTopo") },
-    { id: "date", label: t("orderDate") },
+    { id: "topo", icon: "topo", label: t("orderTopo") },
+    { id: "date", icon: "date", label: t("orderDate") },
   ];
   dom.order.replaceChildren(
     ...orders.map((order) =>
-      el("button", {
-        type: "button",
-        text: order.label,
-        ariaPressed: String(state.order === order.id),
-        onClick: () => {
+      iconButton(
+        order.icon,
+        order.label,
+        () => {
           if (state.order === order.id) return;
           state.order = order.id;
           renderToolbar();
           void loadFirstPage();
         },
-      }),
+        state.order === order.id,
+      ),
     ),
   );
+
+  const mergeButton = dom.toggleMerges;
+  mergeButton.replaceChildren(icon("noMerge"));
+  mergeButton.title = t("hideMerges");
+  mergeButton.setAttribute("aria-pressed", String(state.noMerges));
+  mergeButton.setAttribute("aria-label", t("hideMerges"));
 }
 
 // ---------------------------------------------------------------- 渲染：分支树
@@ -665,11 +692,116 @@ function setFilter(ref) {
   void loadFirstPage();
 }
 
+// ---------------------------------------------------------------- 列宽
+
+const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
+
+/** 把列宽写进 CSS 变量：表头与数据行共用同一套变量，所以两边始终对齐。 */
+function applyColumns() {
+  dom.app.style.setProperty("--lane-w", `${state.columns.lane}px`);
+  dom.app.style.setProperty("--refs-w", `${state.columns.refs}px`);
+  dom.app.style.setProperty("--author-w", `${state.columns.author}px`);
+  dom.app.style.setProperty("--date-w", `${state.columns.date}px`);
+}
+
+function loadColumns() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(COLUMN_STORAGE) ?? "null");
+    if (saved && typeof saved === "object") {
+      for (const key of Object.keys(COLUMN_DEFAULTS)) {
+        const value = Number(saved[key]);
+        if (Number.isFinite(value)) {
+          const [min, max] = COLUMN_LIMITS[key];
+          state.columns[key] = clamp(Math.round(value), min, max);
+        }
+      }
+    }
+  } catch {
+    // 沙箱里可能没有可用的 localStorage，那就用默认列宽。
+  }
+  applyColumns();
+}
+
+function saveColumns() {
+  try {
+    localStorage.setItem(COLUMN_STORAGE, JSON.stringify(state.columns));
+  } catch {
+    // 存不下就只在本次会话生效。
+  }
+}
+
+function resetColumn(column) {
+  state.columns[column] = COLUMN_DEFAULTS[column];
+  applyColumns();
+  saveColumns();
+  if (column === "lane") {
+    windowSignature = "";
+    renderWindow(filteredCommits(), myEmail());
+  }
+}
+
+/**
+ * 拖动表头分隔条调整列宽。
+ * `invert` 给提交信息列的右边界用：那条边界就是引用列的左边界，往右拖应当让引用列变窄。
+ */
+function startResize(event, column, invert = false) {
+  if (event.button !== 0) return;
+  event.preventDefault();
+  const handle = event.currentTarget;
+  const startX = event.clientX;
+  const start = state.columns[column];
+  const [min, max] = COLUMN_LIMITS[column];
+  const pointerId = event.pointerId;
+  handle.dataset.dragging = "true";
+  document.body.dataset.resizing = "true";
+
+  // 监听挂在 window 上：指针一旦离开那条 7px 的细线，拖动仍然有效。
+  const move = (moveEvent) => {
+    if (moveEvent.pointerId !== pointerId) return;
+    const delta = moveEvent.clientX - startX;
+    // 泳道列按每条泳道的宽度调整：拖同样的距离，泳道多时每条变化更小。
+    const value =
+      column === "lane"
+        ? clamp(Math.round(start + delta / Math.max(1, state.maxLanes)), min, max)
+        : clamp(Math.round(start + (invert ? -delta : delta)), min, max);
+    if (value === state.columns[column]) return;
+    state.columns[column] = value;
+    applyColumns();
+    if (column === "lane") {
+      windowSignature = "";
+      renderWindow(filteredCommits(), myEmail());
+    }
+  };
+  const finish = (upEvent) => {
+    if (upEvent?.pointerId !== undefined && upEvent.pointerId !== pointerId) return;
+    handle.dataset.dragging = "false";
+    delete document.body.dataset.resizing;
+    window.removeEventListener("pointermove", move);
+    window.removeEventListener("pointerup", finish);
+    window.removeEventListener("pointercancel", finish);
+    saveColumns();
+  };
+  window.addEventListener("pointermove", move);
+  window.addEventListener("pointerup", finish);
+  window.addEventListener("pointercancel", finish);
+}
+
+function resizeHandle(column, invert = false) {
+  return el("span", {
+    class: "resizer",
+    title: state.t("resizeColumn"),
+    ariaLabel: state.t("resizeColumn"),
+    dataColumn: column,
+    onPointerDown: (event) => startResize(event, column, invert),
+    onDblclick: () => resetColumn(column),
+  });
+}
+
 // ---------------------------------------------------------------- 渲染：提交图
 
-/** 泳道区域的总宽度：每条泳道 14px，两侧各留 7px。 */
+/** 泳道区域的总宽度：每条泳道当前宽度，两侧各留 7px。 */
 function graphWidth(lanes) {
-  return lanes * LANE + 14;
+  return lanes * state.columns.lane + 14;
 }
 
 /**
@@ -684,7 +816,8 @@ function graphLayerSvg(items, first, last) {
   const width = graphWidth(state.maxLanes);
   const total = items.length * ROW;
   const half = ROW / 2;
-  const x = (lane) => LANE / 2 + lane * LANE;
+  const laneWidth = state.columns.lane;
+  const x = (lane) => laneWidth / 2 + lane * laneWidth;
   const parts = [];
   const segment = (s, y, up, dim) => {
     const fromX = x(s.fromX ?? s.from);
@@ -738,11 +871,12 @@ function refChips(refs) {
 function renderHead() {
   const t = state.t;
   dom.logHead.replaceChildren(
-    el("div", { class: "cell-graph" }),
-    el("div", { class: "cell-msg" }, el("span", { text: t("commit") })),
-    el("div", { class: "cell-refs" }),
-    el("div", { class: "cell-author", text: t("author") }),
-    el("div", { class: "cell-date", text: t("date") }),
+    el("div", { class: "cell-graph" }, resizeHandle("lane")),
+    // 提交信息列的右边界等于引用列的左边界：往右拖让引用列变窄，所以取反。
+    el("div", { class: "cell-msg" }, el("span", { text: t("commit") }), resizeHandle("refs", true)),
+    el("div", { class: "cell-refs" }, resizeHandle("refs")),
+    el("div", { class: "cell-author", text: t("author") }, resizeHandle("author")),
+    el("div", { class: "cell-date", text: t("date") }, resizeHandle("date")),
   );
 }
 
@@ -799,7 +933,7 @@ function renderWindow(items, mine) {
   const last = Math.min(items.length, Math.ceil((scrollTop + height) / ROW) + OVERSCAN);
   // 日志列放不下固定列时，引用标签移进提交信息列，避免把提交信息挤成 0 宽。
   const inlineRefs = state.logWidth < 600;
-  const signature = `${items.length}:${first}:${last}:${state.selectedId}:${state.query}:${state.matchCase}:${state.regex}:${state.order}:${state.stamp}:${inlineRefs ? "i" : "c"}`;
+  const signature = `${items.length}:${first}:${last}:${state.selectedId}:${state.query}:${state.matchCase}:${state.regex}:${state.order}:${state.noMerges ? "nm" : ""}:${state.stamp}:${inlineRefs ? "i" : "c"}`;
   if (signature === windowSignature) return;
   windowSignature = signature;
 
@@ -1254,6 +1388,13 @@ dom.toggleDetail.addEventListener("click", () => {
   setPane("detail", dom.app.dataset.detail !== "on");
 });
 
+// 隐藏/显示合并提交：由服务端做父链折叠，页面只负责把开关传下去。
+dom.toggleMerges.addEventListener("click", () => {
+  state.noMerges = !state.noMerges;
+  renderToolbar();
+  void loadFirstPage();
+});
+
 // 日志列的实际宽度决定要不要把引用标签内联、要不要收起整列（与 CSS 的容器查询同阈值）。
 new ResizeObserver(([entry]) => {
   const width = Math.round(entry.contentRect.width);
@@ -1299,6 +1440,7 @@ function renderAll() {
   renderDetail();
 }
 
+loadColumns();
 labelEverything();
 renderHead();
 await loadFirstPage();

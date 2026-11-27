@@ -224,30 +224,18 @@ button {
   font-family: var(--mono);
 }
 
-.segmented {
+/* 工具栏里的图标组：排序方式这类互斥选项并排显示。 */
+.icon-group {
   display: inline-flex;
   flex: none;
-  padding: 2px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--bg-raised);
+  align-items: center;
+  gap: 2px;
 }
 
-.segmented button {
-  height: 20px;
-  padding: 0 8px;
-  border: 0;
-  border-radius: calc(var(--radius) - 1px);
-  background: transparent;
-  color: var(--fg-muted);
-  font-size: var(--text-xs);
-  cursor: pointer;
-}
-
-.segmented button[aria-pressed="true"] {
-  background: var(--bg);
-  color: var(--fg);
-  box-shadow: 0 0 0 1px var(--border);
+/* 工具栏中"当前生效"的图标（排序方式、隐藏合并）用强调色标出。 */
+.toolbar .icon-button[aria-pressed="true"] {
+  background: var(--accent-soft);
+  color: var(--accent);
 }
 
 /* ---------- 三栏主体 ---------- */
@@ -619,12 +607,60 @@ button {
   align-items: center;
   gap: 2px;
   color: inherit;
-  cursor: pointer;
 }
 
 .log-head .cell-author:hover,
 .log-head .cell-date:hover {
   color: var(--fg);
+}
+
+/* ---------- 列宽拖动 ---------- */
+
+/* 表头每列右边缘一条可拖动的细线，双击恢复默认宽度。 */
+.log-head .cell-graph,
+.log-head .cell-msg,
+.log-head .cell-refs,
+.log-head .cell-author,
+.log-head .cell-date {
+  position: relative;
+}
+
+/* 泳道列本身不接收指针事件（行里的占位），表头这里要放开。 */
+.log-head .cell-graph {
+  pointer-events: auto;
+}
+
+.resizer {
+  position: absolute;
+  top: 0;
+  right: -3px;
+  z-index: 5;
+  width: 7px;
+  height: 100%;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.resizer::after {
+  content: "";
+  position: absolute;
+  top: 5px;
+  bottom: 5px;
+  left: 3px;
+  width: 1px;
+  background: transparent;
+  transition: background 0.12s;
+}
+
+.resizer:hover::after,
+.resizer[data-dragging="true"]::after {
+  background: var(--accent);
+}
+
+/* 拖动期间保持十字光标，并避免选中表头文字。 */
+body[data-resizing] {
+  cursor: col-resize;
+  user-select: none;
 }
 
 .ref {
@@ -1118,7 +1154,8 @@ button {
     max-width: 84px;
   }
 
-  .segmented {
+  /* 极窄时让位给搜索与排序/过滤图标。 */
+  #fullscreen {
     display: none;
   }
 }

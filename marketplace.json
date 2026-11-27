@@ -4,7 +4,7 @@
     {
       "name": "git-graph",
       "source": "./git-graph",
-      "version": "0.1.1",
+      "version": "0.1.3",
       "category": "developer-tools",
       "description": "Git Graph in the ZCode side pane: a commit graph with lanes showing branches, merges and rebases, a branch tree on the left and changed files of the selected commit. Read-only.",
       "displayName": "Git Graph",

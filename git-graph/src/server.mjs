@@ -5,7 +5,7 @@ import { StdioServerTransport } from "@modelcontextprotocol/server/stdio";
 import { registerAppResource, registerAppTool } from "@modelcontextprotocol/ext-apps/server";
 import { z } from "zod";
 import { commitDetail } from "./git/detail.mjs";
-import { assertRef, readLog } from "./git/log.mjs";
+import { assertRef, hideMerges, readLog, remapDecorations } from "./git/log.mjs";
 import { listRefs } from "./git/refs.mjs";
 import { repoInfo } from "./git/repo.mjs";
 
@@ -57,8 +57,8 @@ function resolveDir(input) {
 const caches = new Map();
 const inflight = new Map();
 
-async function loadCommits(cwd, { root }, refs, { order, selected }) {
-  const key = [root, order, ...selected].join("\n");
+async function loadCommits(cwd, { root }, refs, { order, selected, noMerges }) {
+  const key = [root, order, noMerges ? "no-merges" : "", ...selected].join("\n");
   const hit = caches.get(key);
   if (hit && hit.stamp === refs.stamp) return hit.commits;
   let pending = inflight.get(key);
@@ -94,14 +94,25 @@ function checkRevisions(selected, refs) {
   return selected;
 }
 
-async function collect(dir, { order = "topo", selected = [] } = {}) {
+/**
+ * 汇总一次查询：仓库信息、引用、提交列表。
+ * `noMerges` 时隐藏合并提交，并把父链折叠后的引用装饰与 HEAD 位置一并调整，
+ * 否则被隐藏的 HEAD（刚合并完很常见）会让"当前分支"标记凭空消失。
+ */
+async function collect(dir, { order = "topo", selected = [], noMerges = false } = {}) {
   const repo = await repoInfo(dir);
   const refs = await listRefs(dir, { headId: repo.headId });
   checkRevisions(selected, refs);
-  const commits = repo.headId || refs.branches.length || refs.tags.length
-    ? await loadCommits(dir, repo, refs, { order, selected })
+  const all = repo.headId || refs.branches.length || refs.tags.length
+    ? await loadCommits(dir, repo, refs, { order, selected, noMerges })
     : [];
-  return { repo, refs, commits };
+  if (!noMerges) return { repo, refs, commits: all };
+  const { commits, resolve } = hideMerges(all);
+  return {
+    repo: { ...repo, headId: resolve(repo.headId) },
+    refs: { ...refs, decorations: remapDecorations(refs.decorations, resolve) },
+    commits,
+  };
 }
 
 const branchSummary = ({ name, remote, current, upstream, ahead, behind }) => ({
@@ -224,15 +235,16 @@ registerAppTool(
       cwd: z.string().max(4096).optional(),
       refs: z.array(z.string().max(256)).max(32).default([]).describe("限定范围的分支或标签，空数组表示整个仓库"),
       order: z.enum(["topo", "date"]).default("topo").describe("拓扑序或日期序"),
+      noMerges: z.boolean().default(false).describe("隐藏合并提交，父链折叠到它们的父提交"),
       offset: z.number().int().min(0).default(0),
       limit: z.number().int().min(1).max(MAX_PAGE).default(PAGE),
     }),
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
   },
-  guard(async ({ cwd, refs, order, offset, limit }) => {
+  guard(async ({ cwd, refs, order, noMerges, offset, limit }) => {
     const { dir, rel } = resolveDir(cwd);
     const selected = [...new Set(refs)];
-    const { repo, refs: all, commits } = await collect(dir, { order, selected });
+    const { repo, refs: all, commits } = await collect(dir, { order, selected, noMerges });
     const start = Math.min(offset, commits.length);
     const page = commits.slice(start, start + limit);
     return success({
@@ -247,6 +259,7 @@ registerAppTool(
         relCwd: rel,
       },
       order,
+      noMerges,
       // 引用指纹：页面追加下一页时据此判断两页之间有没有新的提交或分支切换。
       stamp: all.stamp,
       branches: all.branches,

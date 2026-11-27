@@ -1,6 +1,6 @@
 {
   "name": "git-graph",
-  "version": "0.1.1",
+  "version": "0.1.3",
   "private": true,
   "type": "module",
   "description": "Git Graph panel for ZCode: commit graph with branches, merges and rebases in the session side pane.",

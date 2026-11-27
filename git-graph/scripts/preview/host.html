@@ -17,6 +17,44 @@
     const data = { graph: null, details: {} };
     const ready = fetch("./data.json").then((response) => response.json()).then((json) => Object.assign(data, json));
 
+    /** 隐藏合并提交：子提交的父指针折叠到合并提交的父提交，引用装饰一并转移。 */
+    function withoutMerges(graph) {
+      const merges = new Map(graph.commits.filter((c) => c.parents.length > 1).map((c) => [c.id, c]));
+      const resolve = (id) => {
+        let current = id;
+        const seen = new Set();
+        while (merges.has(current) && !seen.has(current)) {
+          seen.add(current);
+          current = merges.get(current).parents[0];
+          if (current === undefined) return id;
+        }
+        return current;
+      };
+      const commits = [];
+      for (const commit of graph.commits) {
+        if (merges.has(commit.id)) continue;
+        const parents = [];
+        for (const parent of commit.parents) {
+          const target = resolve(parent);
+          if (target && !parents.includes(target)) parents.push(target);
+        }
+        commits.push({ ...commit, parents });
+      }
+      const decorations = {};
+      for (const [id, labels] of Object.entries(graph.decorations ?? {})) {
+        const target = resolve(id);
+        decorations[target] = [...new Set([...(decorations[target] ?? []), ...labels])];
+      }
+      return {
+        ...graph,
+        commits,
+        decorations,
+        total: commits.length,
+        hasMore: false,
+        repo: { ...graph.repo, headId: resolve(graph.repo.headId) },
+      };
+    }
+
     addEventListener("message", async (event) => {
       const message = event.data;
       if (!message || message.jsonrpc !== "2.0") return;
@@ -49,7 +87,10 @@
         const name = message.params?.name;
         const args = message.params?.arguments ?? {};
         if (name === "load_graph") {
-          reply({ content: [{ type: "text", text: "ok" }], structuredContent: data.graph });
+          // 与服务端同样处理"隐藏合并提交"：折叠父链并把引用装饰转移到父提交，
+          // 这样预览里能验证开关效果（真实服务端用的是 src/git/log.mjs 的实现）。
+          const graph = args.noMerges ? withoutMerges(data.graph) : data.graph;
+          reply({ content: [{ type: "text", text: "ok" }], structuredContent: graph });
         } else if (name === "load_commit") {
           const detail = data.details[args.id];
           reply({

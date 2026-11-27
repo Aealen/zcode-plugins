@@ -139,6 +139,25 @@ try {
   const decorated = page.commits.filter((commit) => (page.decorations?.[commit.id] ?? []).length > 0);
   check("HEAD 与标签挂在提交上", decorated.length >= 2, decorated.map((commit) => page.decorations[commit.id].join("+")).join(" | "));
 
+  // 隐藏合并提交：数量减少、结果里没有合并提交、且 HEAD 标记转移到折叠后的提交上。
+  const hidden = await request("tools/call", {
+    name: "load_graph",
+    arguments: { offset: 0, limit: 50, noMerges: true },
+  });
+  const hiddenPage = hidden?.structuredContent;
+  const hiddenIds = new Set((hiddenPage?.commits ?? []).map((commit) => commit.id));
+  check(
+    "noMerges 隐藏合并提交",
+    hiddenPage?.commits?.length === 3 && hiddenPage.commits.every((commit) => commit.parents.length <= 1),
+    `commits=${hiddenPage?.commits?.length} total=${hiddenPage?.total}`,
+  );
+  check(
+    "noMerges 保留 HEAD 装饰与父子连通",
+    (hiddenPage?.decorations?.[hiddenPage.repo.headId] ?? []).includes("HEAD") &&
+      hiddenPage.commits.every((commit) => commit.parents.every((parent) => hiddenIds.has(parent))),
+    `headId=${hiddenPage?.repo?.headId?.slice(0, 8)}`,
+  );
+
   const detail = await request("tools/call", { name: "load_commit", arguments: { id: merge.id } });
   check(
     "load_commit 返回变更文件",
