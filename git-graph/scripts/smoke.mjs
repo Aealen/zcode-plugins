@@ -112,7 +112,11 @@ try {
 
   const tools = await request("tools/list", {});
   const names = (tools?.tools ?? []).map((tool) => tool.name).sort();
-  check("注册四个工具", names.join(",") === "git_overview,load_commit,load_graph,open_git_graph", names.join(","));
+  check(
+    "注册五个工具",
+    names.join(",") === "git_overview,load_commit,load_diff,load_graph,open_git_graph",
+    names.join(","),
+  );
   const openTool = tools.tools.find((tool) => tool.name === "open_git_graph");
   check(
     "open_git_graph 声明了面板资源与侧栏位置",
@@ -121,6 +125,8 @@ try {
   );
   const loadGraph = tools.tools.find((tool) => tool.name === "load_graph");
   check("load_graph 仅对页面可见", JSON.stringify(loadGraph?._meta?.ui?.visibility) === '["app"]');
+  const loadDiff = tools.tools.find((tool) => tool.name === "load_diff");
+  check("load_diff 仅对页面可见", JSON.stringify(loadDiff?._meta?.ui?.visibility) === '["app"]');
 
   const resources = await request("resources/list", {});
   const panel = (resources?.resources ?? []).find((item) => item.uri === "ui://git-graph/panel.html");
@@ -163,6 +169,16 @@ try {
     "load_commit 返回变更文件",
     detail?.structuredContent?.files?.length === 1,
     detail?.structuredContent?.files?.map((file) => `${file.status}:${file.path}`).join(","),
+  );
+
+  const diff = await request("tools/call", {
+    name: "load_diff",
+    arguments: { id: merge.id, path: "b.txt" },
+  });
+  check(
+    "load_diff 返回该文件的行级差异",
+    (diff?.structuredContent?.patch ?? "").includes("+feat: x"),
+    diff?.structuredContent?.patch?.split("\n").length + " 行",
   );
 
   const opened = await request("tools/call", { name: "open_git_graph", arguments: {} });

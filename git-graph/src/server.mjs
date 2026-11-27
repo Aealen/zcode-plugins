@@ -5,6 +5,7 @@ import { StdioServerTransport } from "@modelcontextprotocol/server/stdio";
 import { registerAppResource, registerAppTool } from "@modelcontextprotocol/ext-apps/server";
 import { z } from "zod";
 import { commitDetail } from "./git/detail.mjs";
+import { fileDiff } from "./git/diff.mjs";
 import { assertRef, hideMerges, readLog, remapDecorations } from "./git/log.mjs";
 import { listRefs } from "./git/refs.mjs";
 import { repoInfo } from "./git/repo.mjs";
@@ -294,6 +295,27 @@ registerAppTool(
       listRefs(dir).catch(() => ({ decorations: {} })),
     ]);
     return success({ ...detail, refs: refs.decorations[detail.id] ?? [] });
+  }),
+);
+
+registerAppTool(
+  server,
+  "load_diff",
+  {
+    ...pageOnly,
+    title: "加载文件差异",
+    description:
+      "读取单个文件在某次提交里的 unified diff。与详情面板同一口径：合并提交与第一父提交比较，根提交与空树比较；重命名以 old→new 形式输出。",
+    inputSchema: z.object({
+      id: z.string().regex(/^[0-9a-f]{4,64}$/).describe("提交哈希"),
+      path: z.string().max(4096).describe("文件路径（重命名后的新路径）"),
+      cwd: z.string().max(4096).optional(),
+    }),
+    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+  },
+  guard(async ({ id, path, cwd }) => {
+    const { dir } = resolveDir(cwd);
+    return success(await fileDiff(dir, id, path));
   }),
 );
 

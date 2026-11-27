@@ -85,7 +85,7 @@ try {
   child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized", params: {} })}\n`);
 
   const tools = await request("tools/list", {});
-  check("四个工具就绪", (tools?.tools ?? []).length === 4);
+  check("五个工具就绪", (tools?.tools ?? []).length === 5);
 
   const graph = await request("tools/call", { name: "load_graph", arguments: { offset: 0, limit: 10 } });
   const page = graph?.structuredContent;

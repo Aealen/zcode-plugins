@@ -1019,6 +1019,113 @@ body[data-resizing] {
   text-align: center;
 }
 
+/* ---------- 文件差异覆盖层 ---------- */
+
+/* 点详情里的文件后弹出，铺满整个面板：diff 行较长，窄侧栏放不下。 */
+.diff-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+}
+
+.diff-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 8px;
+  border-bottom: 1px solid var(--border);
+}
+
+.diff-head .diff-path {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  color: var(--fg);
+  font-family: var(--mono);
+  font-size: var(--text-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.diff-head .old-path {
+  flex: none;
+  max-width: 30%;
+  overflow: hidden;
+  color: var(--fg-faint);
+  font-size: var(--text-xs);
+  text-overflow: ellipsis;
+}
+
+.diff-head .spacer {
+  flex: 1;
+}
+
+.diff-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  scrollbar-color: var(--scrollbar) transparent;
+  scrollbar-width: thin;
+}
+
+.diff-state {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 14px;
+  color: var(--fg-muted);
+  font-size: var(--text-sm);
+}
+
+.diff-rows {
+  display: inline-block;
+  min-width: 100%;
+  padding-bottom: 12px;
+  font: var(--text-sm) / 1.5 var(--mono);
+}
+
+.diff-row {
+  display: flex;
+  white-space: pre;
+}
+
+.diff-no {
+  flex: none;
+  width: 5ch;
+  padding: 0 8px 0 4px;
+  color: var(--fg-faint);
+  font-size: var(--text-xs);
+  line-height: 1.7;
+  text-align: right;
+  user-select: none;
+}
+
+.diff-code {
+  flex: 1;
+  padding-right: 16px;
+}
+
+.diff-row[data-type="add"] {
+  background: rgb(26 127 55 / 14%);
+}
+
+.diff-row[data-type="del"] {
+  background: rgb(207 34 46 / 14%);
+}
+
+.diff-row[data-type="hunk"] {
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.diff-row[data-type="meta"] {
+  color: var(--fg-faint);
+}
+
 /* ---------- 下拉菜单与提示 ---------- */
 .menu {
   position: fixed;

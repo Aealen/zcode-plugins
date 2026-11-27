@@ -30,6 +30,8 @@ const state = {
   order: "topo",
   noMerges: false,
   columns: { ...COLUMN_DEFAULTS },
+  /** 当前打开的文件差异：{ file, data|null }；null 表示文件树视图。 */
+  diff: null,
   stamp: "",
   branches: [],
   tags: [],
@@ -71,6 +73,7 @@ const dom = {
   toggleDetail: document.getElementById("toggle-detail"),
   refresh: document.getElementById("refresh"),
   fullscreen: document.getElementById("fullscreen"),
+  body: document.querySelector(".body"),
   repoChip: document.getElementById("repo-chip"),
   search: document.getElementById("search"),
   toggleCase: document.getElementById("toggle-case"),
@@ -1250,7 +1253,8 @@ function renderFileTree(nodes, depth) {
             class: "file-row",
             dataKind: "file",
             style: { paddingLeft: `${depth * 10 + 16}px` },
-            title: `${fileKindLabel(status)} · ${node.file.path}`,
+            title: `${fileKindLabel(status)} · ${node.file.path} · ${t("viewDiff")}`,
+            onClick: () => openDiff(node.file),
           },
           el("span", { class: "kind-icon" }, icon("file", 12)),
           el("span", { class: "name", text: node.name }),
@@ -1261,6 +1265,141 @@ function renderFileTree(nodes, depth) {
     }
   }
   return container;
+}
+
+// ---------------------------------------------------------------- 文件差异
+
+const escapeHtml = (text) =>
+  text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+
+/** 把 unified patch 解析成带行号的行：hunk 头、增、删、上下文与元信息。 */
+function parsePatch(patch) {
+  const rows = [];
+  let oldNo = 0;
+  let newNo = 0;
+  let inHunk = false;
+  for (const line of patch.split("\n")) {
+    const hunk = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(line);
+    if (hunk) {
+      oldNo = Number(hunk[1]);
+      newNo = Number(hunk[3]);
+      inHunk = true;
+      rows.push({ type: "hunk", text: line, oldNo: "", newNo: "" });
+      continue;
+    }
+    // 第一个 hunk 之前全是文件头元信息（diff --git、index、rename from…），不显示行号。
+    if (!inHunk) {
+      rows.push({ type: "meta", text: line, oldNo: "", newNo: "" });
+      continue;
+    }
+    if (line.startsWith("+")) {
+      rows.push({ type: "add", text: line, oldNo: "", newNo });
+      newNo++;
+    } else if (line.startsWith("-")) {
+      rows.push({ type: "del", text: line, oldNo, newNo: "" });
+      oldNo++;
+    } else {
+      // "\ No newline at end of file" 属于元信息，不消耗行号。
+      const noNewline = line.startsWith("\\");
+      rows.push({ type: noNewline ? "meta" : "ctx", text: line, oldNo, newNo });
+      if (!noNewline) {
+        oldNo++;
+        newNo++;
+      }
+    }
+  }
+  return rows;
+}
+
+async function openDiff(file) {
+  const id = state.detail?.id;
+  if (!id || state.diff?.file.path === file.path) return;
+  state.diff = { file, data: null };
+  renderDiffOverlay();
+  try {
+    const args = { id, path: file.path };
+    if (state.repo?.relCwd) args.cwd = state.repo.relCwd;
+    const data = await callTool("load_diff", args);
+    if (state.diff?.file.path === file.path) {
+      state.diff = { file, data };
+      renderDiffOverlay();
+    }
+  } catch (error) {
+    if (state.diff?.file.path === file.path) {
+      state.diff = { file, data: { error: error.message } };
+      renderDiffOverlay();
+    }
+  }
+}
+
+function closeDiff() {
+  state.diff = null;
+  document.getElementById("diff-overlay")?.remove();
+}
+
+function renderDiffOverlay() {
+  document.getElementById("diff-overlay")?.remove();
+  if (!state.diff) return;
+  const t = state.t;
+  const { file, data } = state.diff;
+  const overlay = el("div", { class: "diff-overlay", id: "diff-overlay", role: "dialog", ariaLabel: t("viewDiff") });
+
+  overlay.append(
+    el(
+      "div",
+      { class: "diff-head" },
+      el(
+        "button",
+        { class: "icon-button", type: "button", title: t("backToFiles"), ariaLabel: t("backToFiles"), onClick: closeDiff },
+        icon("chevron", 14),
+      ),
+      el("span", { class: "change", dataChange: file.status[0], text: file.status[0] }),
+      el("span", { class: "diff-path", text: file.path, title: file.path }),
+      file.oldPath ? el("span", { class: "old-path", text: `← ${file.oldPath}` }) : null,
+      el("span", { class: "spacer" }),
+      el(
+        "button",
+        { class: "icon-button", type: "button", title: t("close"), ariaLabel: t("close"), onClick: closeDiff },
+        icon("close", 13),
+      ),
+    ),
+  );
+
+  const body = el("div", { class: "diff-body" });
+  if (!data) {
+    body.append(el("div", { class: "diff-state" }, el("span", { class: "spinner" }), el("span", { text: t("loadingDiff") })));
+  } else if (data.error) {
+    body.append(el("div", { class: "diff-state", style: { color: "var(--danger)" }, text: data.error }));
+  } else if (data.isBinary) {
+    body.append(el("div", { class: "diff-state", text: t("diffBinary") }));
+  } else {
+    if (data.truncated) {
+      body.append(
+        el(
+          "div",
+          { class: "diff-state", style: { color: "var(--ref-tag)" } },
+          el("span", { text: t("diffTruncated", { n: data.patch.split("\n").length }) }),
+        ),
+      );
+    }
+    const rows = parsePatch(data.patch);
+    body.innerHTML =
+      `<div class="diff-rows">` +
+      rows
+        .map((row) => {
+          const showNo = row.type === "add" || row.type === "del" || row.type === "ctx";
+          return (
+            `<div class="diff-row" data-type="${row.type}">` +
+            `<span class="diff-no">${showNo ? row.oldNo : ""}</span>` +
+            `<span class="diff-no">${showNo ? row.newNo : ""}</span>` +
+            `<span class="diff-code">${escapeHtml(row.text)}</span></div>`
+          );
+        })
+        .join("") +
+      `</div>`;
+  }
+  overlay.append(body);
+  dom.body.append(overlay);
 }
 
 // ---------------------------------------------------------------- 交互
@@ -1306,6 +1445,14 @@ function moveSelection(delta) {
 }
 
 document.addEventListener("keydown", (event) => {
+  // 差异覆盖层打开时，按键只服务于它：Esc 关闭，其余按键不作用于提交列表。
+  if (state.diff) {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      closeDiff();
+    }
+    return;
+  }
   if (event.target instanceof HTMLInputElement) return;
   if (event.key === "ArrowDown") {
     event.preventDefault();

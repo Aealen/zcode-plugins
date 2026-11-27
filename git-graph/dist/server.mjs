@@ -34593,6 +34593,58 @@ ${body.replace(/\s+$/, "")}` : summary,
   };
 }
 
+// src/git/diff.mjs
+var MAX_DIFF_LINES = 2e3;
+var HASH2 = /^[0-9a-f]{4,64}$/;
+function assertPath(path) {
+  const valid = typeof path === "string" && path.length > 0 && path.length <= 4096 && !path.startsWith("-") && !/[\u0000-\u001f]/.test(path);
+  if (!valid) {
+    throw Object.assign(new Error(`Invalid path: ${path}`), { code: "INVALID_ARGUMENT" });
+  }
+  return path;
+}
+async function fileDiff(cwd, id, path) {
+  if (typeof id !== "string" || !HASH2.test(id)) {
+    throw Object.assign(new Error(`Invalid commit id: ${id}`), { code: "INVALID_ARGUMENT" });
+  }
+  assertPath(path);
+  const full = await git(cwd, ["rev-parse", "--verify", "--quiet", "--end-of-options", `${id}^{commit}`]).then(
+    (value) => value.trim(),
+    () => ""
+  );
+  if (!full) {
+    throw Object.assign(new Error(`No such commit: ${id}`), { code: "NOT_FOUND" });
+  }
+  const parentsOut = await git(cwd, ["show", "-s", "--format=%P", "--end-of-options", full]);
+  const firstParent = parentsOut.trim() ? parentsOut.trim().split(" ")[0] : "";
+  let paths = [path];
+  if (firstParent) {
+    const nameStatus = await git(cwd, [
+      "diff-tree",
+      "-M",
+      "--name-status",
+      "-r",
+      "--no-color",
+      firstParent,
+      full
+    ]);
+    for (const line of nameStatus.split("\n")) {
+      const parts = line.split("	");
+      if (parts.length === 3 && (parts[1] === path || parts[2] === path)) {
+        paths = [parts[1], parts[2]];
+        break;
+      }
+    }
+  }
+  const args = firstParent ? ["diff", "--no-color", "-M", firstParent, full, "--", ...paths] : ["diff-tree", "--root", "-p", "--no-color", "-M", full, "--", path];
+  const out = await git(cwd, args);
+  const isBinary = /(^|\n)(Binary files .* differ|GIT binary patch)(\n|$)/.test(out);
+  const lines = out.split("\n");
+  const truncated = lines.length - 1 > MAX_DIFF_LINES;
+  const patch = truncated ? lines.slice(0, MAX_DIFF_LINES).join("\n") : out.replace(/\n$/, "");
+  return { path, parent: firstParent || null, patch, truncated, isBinary };
+}
+
 // src/git/log.mjs
 var FIELD2 = "";
 var NUL2 = "\0";
@@ -35048,6 +35100,25 @@ j(
       listRefs(dir).catch(() => ({ decorations: {} }))
     ]);
     return success2({ ...detail, refs: refs.decorations[detail.id] ?? [] });
+  })
+);
+j(
+  server,
+  "load_diff",
+  {
+    ...pageOnly,
+    title: "\u52A0\u8F7D\u6587\u4EF6\u5DEE\u5F02",
+    description: "\u8BFB\u53D6\u5355\u4E2A\u6587\u4EF6\u5728\u67D0\u6B21\u63D0\u4EA4\u91CC\u7684 unified diff\u3002\u4E0E\u8BE6\u60C5\u9762\u677F\u540C\u4E00\u53E3\u5F84\uFF1A\u5408\u5E76\u63D0\u4EA4\u4E0E\u7B2C\u4E00\u7236\u63D0\u4EA4\u6BD4\u8F83\uFF0C\u6839\u63D0\u4EA4\u4E0E\u7A7A\u6811\u6BD4\u8F83\uFF1B\u91CD\u547D\u540D\u4EE5 old\u2192new \u5F62\u5F0F\u8F93\u51FA\u3002",
+    inputSchema: external_exports.object({
+      id: external_exports.string().regex(/^[0-9a-f]{4,64}$/).describe("\u63D0\u4EA4\u54C8\u5E0C"),
+      path: external_exports.string().max(4096).describe("\u6587\u4EF6\u8DEF\u5F84\uFF08\u91CD\u547D\u540D\u540E\u7684\u65B0\u8DEF\u5F84\uFF09"),
+      cwd: external_exports.string().max(4096).optional()
+    }),
+    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false }
+  },
+  guard(async ({ id, path, cwd }) => {
+    const { dir } = resolveDir(cwd);
+    return success2(await fileDiff(dir, id, path));
   })
 );
 await server.connect(new StdioServerTransport());
